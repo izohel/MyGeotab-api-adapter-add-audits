@@ -257,9 +257,9 @@ namespace MyGeotabAPIAdapter.Database.Caches
                     using (var uow = context.CreateUnitOfWork(database))
                     {
                         // Get any dbEntities that have been updated since the last time this GenericDbObjectCache was updated. If this is the first time this method has been called since application startup, all dbEntities will be loaded into the cache.
-                        var dbEntites = await dbEntityRepo.GetAllAsync(cancellationTokenSource, null, lastUpdated);
+                        var dbEntities = await dbEntityRepo.GetAllAsync(cancellationTokenSource, null, lastUpdated);
 
-                        foreach (var dbEntity in dbEntites)
+                        foreach (var dbEntity in dbEntities)
                         {
                             // If the dbEntity is already in the objectCache, remove it so that it can be replaced with the new one.
                             if (objectCache.ContainsKey(dbEntity.id))

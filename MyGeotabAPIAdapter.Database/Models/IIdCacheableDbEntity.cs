@@ -11,6 +11,7 @@ namespace MyGeotabAPIAdapter.Database.Models
         /// The Id of the object in the Geotab platform.
         /// </summary>
         string GeotabId { get; set; }
+
         /// <summary>
         /// The surrogate Id of the object in the database.
         /// </summary>
