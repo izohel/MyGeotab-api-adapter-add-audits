@@ -108,6 +108,7 @@ namespace MyGeotabAPIAdapter.Services
                         await InitializeOrUpdateCachesAsync(cancellationTokenSource);
 
                         var dbUsersToPersist = new List<DbUser>();
+                        var newDbUsersToPersistDictionary = new Dictionary<string, Common.DatabaseWriteOperationType>();
                         // Only propagate the cache to database if the cache has been updated since the last time it was propagated to database.
                         if (userGeotabObjectCacher.LastUpdatedTimeUTC > userGeotabObjectCacher.LastPropagatedToDatabaseTimeUtc)
                         {
@@ -151,12 +152,16 @@ namespace MyGeotabAPIAdapter.Services
                                     var newDbUser = geotabUserDbUserObjectMapper.CreateEntity(user);
 
                                     // There may be multiple records for the same entity in the batch of entities retrieved from Geotab. If there are, make sure that duplicates are set to be updated instead of inserted.
-                                    if (dbUsersToPersist.Where(dbUser => dbUser.GeotabId == newDbUser.GeotabId).Any())
+                                    if (newDbUsersToPersistDictionary.ContainsKey(newDbUser.GeotabId))
                                     {
                                         newDbUser.DatabaseWriteOperationType = Common.DatabaseWriteOperationType.Update;
                                     }
 
                                     dbUsersToPersist.Add(newDbUser);
+                                    if (newDbUser.DatabaseWriteOperationType == Common.DatabaseWriteOperationType.Insert)
+                                    {
+                                        newDbUsersToPersistDictionary.Add(newDbUser.GeotabId, newDbUser.DatabaseWriteOperationType);
+                                    }
                                 }
                             }
 
