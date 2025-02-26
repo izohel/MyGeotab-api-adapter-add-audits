@@ -1,4 +1,25 @@
-/* Clean Database */ 
+-- ================================================================================
+-- DATABASE TYPE: PostgreSQL
+-- 
+-- NOTES: 
+--   1: This script applies to OLDER versions of the MyGeotab API Adapter database 
+--      (prior to application version 3.0.0). It does not apply to later versions 
+--      of the application except in any cases where v1 and v2 versions of a new
+--      feed may be implemented. 
+--   2: This script is updated as new tables are added to the database (i.e. there
+--      is only one version of this script).
+--
+-- DESCRIPTION: 
+--   This script is intended for manual use in the following situations:
+-- 
+--     1: Obtaining record counts for each of the database tables:
+--          - Simply execute the script as-is to obtain record counts.
+--     2: Clearing all database tables and reseeding identity values:
+--          - Uncomment the commented-out lines below and then execute the script
+--            to clear all tables of data. 
+-- ================================================================================
+
+-- /* Clean Database */ 
 -- delete from public."BinaryData";
 -- delete from public."ChargeEvents";
 -- delete from public."Conditions";
@@ -17,6 +38,7 @@
 -- delete from public."FailedDVIRDefectUpdates";
 -- delete from public."FailedOVDSServerCommands";
 -- delete from public."FaultData";
+-- delete from public."Groups";
 -- delete from public."LogRecords";
 -- delete from public."MyGeotabVersionInfo";
 -- delete from public."OServiceTracking";
@@ -45,6 +67,7 @@
 -- ALTER SEQUENCE public."FailedDVIRDefectUpdates_id_seq" RESTART;
 -- ALTER SEQUENCE public."FailedOVDSServerCommands_id_seq" RESTART;
 -- ALTER SEQUENCE public."FaultData_id_seq" RESTART;
+-- ALTER SEQUENCE public."Groups_id_seq" RESTART;
 -- ALTER SEQUENCE public."LogRecords_id_seq" RESTART;
 -- ALTER SEQUENCE public."OServiceTracking_id_seq" RESTART;
 -- ALTER SEQUENCE public."OVDSServerCommands_id_seq" RESTART;
@@ -91,6 +114,8 @@ union all
 select 'FailedOVDSServerCommands', count(0) from public."FailedOVDSServerCommands"
 union all
 select 'FaultData', count(0) from public."FaultData"
+union all
+select 'Groups', count(0) from public."Groups"
 union all
 select 'LogRecords', count(0) from public."LogRecords"
 union all
