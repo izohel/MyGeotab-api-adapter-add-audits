@@ -11,120 +11,119 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Reflection;
 
-namespace MyGeotabAPIAdapter
+namespace MyGeotabAPIAdapter;
+
+/// <summary>
+/// A class that is used to filter lists of <see cref="Entity"/>s that are related to <see cref="Device"/>s based on the <see cref="AdapterConfiguration.DevicesToTrackList"/>.
+/// </summary>
+internal class GeotabDeviceFilterer : IGeotabDeviceFilterer
 {
+    static string CurrentClassName { get => nameof(GeotabDeviceFilterer); }
+
+    readonly IAdapterConfiguration adapterConfiguration;
+    readonly IGenericGeotabObjectFiltererBase<Device> genericGeotabObjectFiltererBase;
+    readonly IMyGeotabAPIHelper myGeotabAPIHelper;
+
+    readonly Logger logger = LogManager.GetCurrentClassLogger();
+
+    /// <inheritdoc/>
+    public string Id { get; private set; }
+
     /// <summary>
-    /// A class that is used to filter lists of <see cref="Entity"/>s that are related to <see cref="Device"/>s based on the <see cref="AdapterConfiguration.DevicesToTrackList"/>.
+    /// Initializes a new instance of the <see cref="GeotabDeviceFilterer"/> class.
     /// </summary>
-    internal class GeotabDeviceFilterer : IGeotabDeviceFilterer
+    public GeotabDeviceFilterer(IAdapterConfiguration adapterConfiguration, IGenericGeotabObjectFiltererBase<Device> genericGeotabObjectFiltererBase, IMyGeotabAPIHelper myGeotabAPIHelper)
     {
-        static string CurrentClassName { get => nameof(GeotabDeviceFilterer); }
+        this.adapterConfiguration = adapterConfiguration;
+        this.genericGeotabObjectFiltererBase = genericGeotabObjectFiltererBase;
+        this.myGeotabAPIHelper = myGeotabAPIHelper;
 
-        readonly IAdapterConfiguration adapterConfiguration;
-        readonly IGenericGeotabObjectFiltererBase<Device> genericGeotabObjectFiltererBase;
-        readonly IMyGeotabAPIHelper myGeotabAPIHelper;
+        Id = Guid.NewGuid().ToString();
+        logger.Debug($"{nameof(GeotabDeviceFilterer)} [Id: {Id}] created.");
+    }
 
-        readonly Logger logger = LogManager.GetCurrentClassLogger();
+    /// <inheritdoc/>
+    public async Task<List<T>> ApplyDeviceFilterAsync<T>(CancellationTokenSource cancellationTokenSource, List<T> entitiesToBeFiltered) where T : Entity
+    {
+        MethodBase methodBase = MethodBase.GetCurrentMethod();
 
-        /// <inheritdoc/>
-        public string Id { get; private set; }
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="GeotabDeviceFilterer"/> class.
-        /// </summary>
-        public GeotabDeviceFilterer(IAdapterConfiguration adapterConfiguration, IGenericGeotabObjectFiltererBase<Device> genericGeotabObjectFiltererBase, IMyGeotabAPIHelper myGeotabAPIHelper)
+        if (genericGeotabObjectFiltererBase.IsInitialized == false)
         {
-            this.adapterConfiguration = adapterConfiguration;
-            this.genericGeotabObjectFiltererBase = genericGeotabObjectFiltererBase;
-            this.myGeotabAPIHelper = myGeotabAPIHelper;
-
-            Id = Guid.NewGuid().ToString();
-            logger.Debug($"{nameof(GeotabDeviceFilterer)} [Id: {Id}] created.");
+            await genericGeotabObjectFiltererBase.InitializeAsync(cancellationTokenSource, adapterConfiguration.DevicesToTrackList, adapterConfiguration.DeviceCacheIntervalDailyReferenceStartTimeUTC, adapterConfiguration.DeviceCacheUpdateIntervalMinutes, adapterConfiguration.DeviceCacheRefreshIntervalMinutes, myGeotabAPIHelper.GetFeedResultLimitDevice, true);
         }
 
-        /// <inheritdoc/>
-        public async Task<List<T>> ApplyDeviceFilterAsync<T>(CancellationTokenSource cancellationTokenSource, List<T> entitiesToBeFiltered) where T : Entity
+        List<T> filteredEntities = new();
+        if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.IsEmpty)
         {
-            MethodBase methodBase = MethodBase.GetCurrentMethod();
-
-            if (genericGeotabObjectFiltererBase.IsInitialized == false)
+            // No specific Devices are being tracked. All entities in the list should be kept.
+            filteredEntities.AddRange(entitiesToBeFiltered);
+        }
+        else
+        {
+            // Certain Devices are being tracked. Iterate through the list of entities to be filtered and keep only those that represent Devices that are being tracked.
+            string entityTypeName = typeof(T).Name;
+            foreach (T entityToBeEvaluated in entitiesToBeFiltered)
             {
-                await genericGeotabObjectFiltererBase.InitializeAsync(cancellationTokenSource, adapterConfiguration.DevicesToTrackList, adapterConfiguration.DeviceCacheIntervalDailyReferenceStartTimeUTC, adapterConfiguration.DeviceCacheUpdateIntervalMinutes, adapterConfiguration.DeviceCacheRefreshIntervalMinutes, myGeotabAPIHelper.GetFeedResultLimitDevice, true);
-            }
-
-            var filteredEntities = new List<T>();
-            if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.IsEmpty)
-            {
-                // No specific Devices are being tracked. All entities in the list should be kept.
-                filteredEntities.AddRange(entitiesToBeFiltered);
-            }
-            else
-            {
-                // Certain Devices are being tracked. Iterate through the list of entities to be filtered and keep only those that represent Devices that are being tracked.
-                string entityTypeName = typeof(T).Name;
-                foreach (var entityToBeEvaluated in entitiesToBeFiltered)
+                Device entityToBeEvaluatedDevice = NoDevice.Value;
+                string errorMessage = "";
+                switch (entityTypeName)
                 {
-                    Device entityToBeEvaluatedDevice = NoDevice.Value;
-                    string errorMessage = "";
-                    switch (entityTypeName)
-                    {
-                        case nameof(Geotab.Checkmate.ObjectModel.BinaryData):
-                            var binaryDataToBeEvaluated = entityToBeEvaluated as Geotab.Checkmate.ObjectModel.BinaryData;
-                            entityToBeEvaluatedDevice = binaryDataToBeEvaluated.Device;
-                            break;
-                        case nameof(ChargeEvent):
-                            var chargeEventToBeEvaluated = entityToBeEvaluated as ChargeEvent;
-                            entityToBeEvaluatedDevice = chargeEventToBeEvaluated.Device;
-                            break;
-                        case nameof(DeviceStatusInfo):
-                            var deviceStatusInfoToBeEvaluated = entityToBeEvaluated as DeviceStatusInfo;
-                            entityToBeEvaluatedDevice = deviceStatusInfoToBeEvaluated.Device;
-                            break;
-                        case nameof(DriverChange):
-                            var driverChangeToBeEvaluated = entityToBeEvaluated as DriverChange;
-                            entityToBeEvaluatedDevice = driverChangeToBeEvaluated.Device;
-                            break;
-                        case nameof(DutyStatusLog):
-                            var dutyStatusLogToBeEvaluated = entityToBeEvaluated as DutyStatusLog;
-                            entityToBeEvaluatedDevice = dutyStatusLogToBeEvaluated.Device;
-                            break;
-                        case nameof(DVIRLog):
-                            var dvirLogToBeEvaluated = entityToBeEvaluated as DVIRLog;
-                            entityToBeEvaluatedDevice = dvirLogToBeEvaluated.Device;
-                            break;
-                        case nameof(ExceptionEvent):
-                            var exceptionEventToBeEvaluated = entityToBeEvaluated as ExceptionEvent;
-                            entityToBeEvaluatedDevice = exceptionEventToBeEvaluated.Device;
-                            break;
-                        case nameof(FaultData):
-                            var faultDataToBeEvaluated = entityToBeEvaluated as FaultData;
-                            entityToBeEvaluatedDevice = faultDataToBeEvaluated.Device;
-                            break;
-                        case nameof(LogRecord):
-                            var logRecordToBeEvaluated = entityToBeEvaluated as LogRecord;
-                            entityToBeEvaluatedDevice = logRecordToBeEvaluated.Device;
-                            break;
-                        case nameof(Trip):
-                            var tripToBeEvaluated = entityToBeEvaluated as Trip;
-                            entityToBeEvaluatedDevice = tripToBeEvaluated.Device;
-                            break;
-                        case nameof(StatusData):
-                            var statusDataToBeEvaluated = entityToBeEvaluated as StatusData;
-                            entityToBeEvaluatedDevice = statusDataToBeEvaluated.Device;
-                            break;
-                        default:
-                            errorMessage = $"The entity type '{entityTypeName}' is not supported by the '{methodBase.ReflectedType.Name}' method.";
-                            logger.Error(errorMessage);
-                            throw new Exception(errorMessage);
-                    }
+                    case nameof(Geotab.Checkmate.ObjectModel.BinaryData):
+                        Geotab.Checkmate.ObjectModel.BinaryData binaryDataToBeEvaluated = entityToBeEvaluated as Geotab.Checkmate.ObjectModel.BinaryData;
+                        entityToBeEvaluatedDevice = binaryDataToBeEvaluated.Device;
+                        break;
+                    case nameof(ChargeEvent):
+                        ChargeEvent chargeEventToBeEvaluated = entityToBeEvaluated as ChargeEvent;
+                        entityToBeEvaluatedDevice = chargeEventToBeEvaluated.Device;
+                        break;
+                    case nameof(DeviceStatusInfo):
+                        DeviceStatusInfo deviceStatusInfoToBeEvaluated = entityToBeEvaluated as DeviceStatusInfo;
+                        entityToBeEvaluatedDevice = deviceStatusInfoToBeEvaluated.Device;
+                        break;
+                    case nameof(DriverChange):
+                        DriverChange driverChangeToBeEvaluated = entityToBeEvaluated as DriverChange;
+                        entityToBeEvaluatedDevice = driverChangeToBeEvaluated.Device;
+                        break;
+                    case nameof(DutyStatusLog):
+                        DutyStatusLog dutyStatusLogToBeEvaluated = entityToBeEvaluated as DutyStatusLog;
+                        entityToBeEvaluatedDevice = dutyStatusLogToBeEvaluated.Device;
+                        break;
+                    case nameof(DVIRLog):
+                        DVIRLog dvirLogToBeEvaluated = entityToBeEvaluated as DVIRLog;
+                        entityToBeEvaluatedDevice = dvirLogToBeEvaluated.Device;
+                        break;
+                    case nameof(ExceptionEvent):
+                        ExceptionEvent exceptionEventToBeEvaluated = entityToBeEvaluated as ExceptionEvent;
+                        entityToBeEvaluatedDevice = exceptionEventToBeEvaluated.Device;
+                        break;
+                    case nameof(FaultData):
+                        FaultData faultDataToBeEvaluated = entityToBeEvaluated as FaultData;
+                        entityToBeEvaluatedDevice = faultDataToBeEvaluated.Device;
+                        break;
+                    case nameof(LogRecord):
+                        LogRecord logRecordToBeEvaluated = entityToBeEvaluated as LogRecord;
+                        entityToBeEvaluatedDevice = logRecordToBeEvaluated.Device;
+                        break;
+                    case nameof(Trip):
+                        Trip tripToBeEvaluated = entityToBeEvaluated as Trip;
+                        entityToBeEvaluatedDevice = tripToBeEvaluated.Device;
+                        break;
+                    case nameof(StatusData):
+                        StatusData statusDataToBeEvaluated = entityToBeEvaluated as StatusData;
+                        entityToBeEvaluatedDevice = statusDataToBeEvaluated.Device;
+                        break;
+                    default:
+                        errorMessage = $"The entity type '{entityTypeName}' is not supported by the '{methodBase.ReflectedType.Name}' method.";
+                        logger.Error(errorMessage);
+                        throw new Exception(errorMessage);
+                }
 
-                    if (entityToBeEvaluatedDevice != null && genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.ContainsKey(entityToBeEvaluatedDevice.Id))
-                    {
-                        filteredEntities.Add(entityToBeEvaluated);
-                    }
+                if (entityToBeEvaluatedDevice != null && genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.ContainsKey(entityToBeEvaluatedDevice.Id))
+                {
+                    filteredEntities.Add(entityToBeEvaluated);
                 }
             }
-            return filteredEntities;
         }
+        return filteredEntities;
     }
 }

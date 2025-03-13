@@ -7,19 +7,18 @@ using MyGeotabAPIAdapter.Database.DataAccess;
 using MyGeotabAPIAdapter.Database.Models;
 using Xunit;
 
-namespace MyGeotabAPIAdapter.Tests
+namespace MyGeotabAPIAdapter.Tests;
+
+public class DbLogRecordRepository
 {
-    public class DbLogRecordRepository
-    {
-        //    //var configMock = new Mock<IConfiguration>();
-        //    //configMock
-        //    //    .Setup(x => x[keyString])
-        //    //    .Returns("StringValue");
-        //var mock = new Mock<DbLogRecordRepository>();
-        //mock.Setup()
-        //ConnectionInfo connectionInfo;
-        //DbLogRecord dbLogRecord = DbLogRecordRepository().GetAsync(connectionInfo, Id);
+    //    //var configMock = new Mock<IConfiguration>();
+    //    //configMock
+    //    //    .Setup(x => x[keyString])
+    //    //    .Returns("StringValue");
+    //var mock = new Mock<DbLogRecordRepository>();
+    //mock.Setup()
+    //ConnectionInfo connectionInfo;
+    //DbLogRecord dbLogRecord = DbLogRecordRepository().GetAsync(connectionInfo, Id);
 
 
-    }
 }

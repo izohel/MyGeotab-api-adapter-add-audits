@@ -19,280 +19,279 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace MyGeotabAPIAdapter.Services
+namespace MyGeotabAPIAdapter.Services;
+
+/// <summary>
+/// A <see cref="BackgroundService"/> that extracts <see cref="Trip"/> objects from a MyGeotab database and inserts/updates corresponding records in the Adapter database. 
+/// </summary>
+class TripProcessor : BackgroundService
 {
+    bool feedVersionRollbackRequired = false;
+
+    string CurrentClassName { get => $"{GetType().Assembly.GetName().Name}.{GetType().Name} (v{GetType().Assembly.GetName().Version})"; }
+    string DefaultErrorMessagePrefix { get => $"{CurrentClassName} process caught an exception"; }
+
+    // Polly-related items:
+    const int MaxRetries = 10;
+    readonly AsyncRetryPolicy asyncRetryPolicyForDatabaseTransactions;
+
+    readonly IAdapterConfiguration adapterConfiguration;
+    readonly IAdapterEnvironment<DbOServiceTracking> adapterEnvironment;
+    readonly IExceptionHelper exceptionHelper;
+    readonly IGenericEntityPersister<DbTrip> dbTripEntityPersister;
+    readonly IGenericGeotabObjectFeeder<Trip> tripGeotabObjectFeeder;
+    readonly IGeotabDeviceFilterer geotabDeviceFilterer;
+    readonly IGeotabTripDbTripObjectMapper geotabTripDbTripObjectMapper;
+    readonly IMyGeotabAPIHelper myGeotabAPIHelper;
+    readonly IPrerequisiteServiceChecker<DbOServiceTracking> prerequisiteServiceChecker;
+    readonly IServiceTracker<DbOServiceTracking> serviceTracker;
+    readonly IStateMachine<DbMyGeotabVersionInfo> stateMachine;
+
+    readonly Logger logger = LogManager.GetCurrentClassLogger();
+    readonly IGenericDatabaseUnitOfWorkContext<AdapterDatabaseUnitOfWorkContext> adapterContext;
+
     /// <summary>
-    /// A <see cref="BackgroundService"/> that extracts <see cref="Trip"/> objects from a MyGeotab database and inserts/updates corresponding records in the Adapter database. 
+    /// Initializes a new instance of the <see cref="TripProcessor"/> class.
     /// </summary>
-    class TripProcessor : BackgroundService
+    public TripProcessor(IAdapterConfiguration adapterConfiguration, IAdapterEnvironment<DbOServiceTracking> adapterEnvironment, IExceptionHelper exceptionHelper, IGenericEntityPersister<DbTrip> dbTripEntityPersister, IGenericGeotabObjectFeeder<Trip> tripGeotabObjectFeeder, IGeotabDeviceFilterer geotabDeviceFilterer, IGeotabTripDbTripObjectMapper geotabTripDbTripObjectMapper, IMyGeotabAPIHelper myGeotabAPIHelper, IPrerequisiteServiceChecker<DbOServiceTracking> prerequisiteServiceChecker, IServiceTracker<DbOServiceTracking> serviceTracker, IStateMachine<DbMyGeotabVersionInfo> stateMachine, IGenericDatabaseUnitOfWorkContext<AdapterDatabaseUnitOfWorkContext> adapterContext)
     {
-        bool feedVersionRollbackRequired = false;
+        this.adapterConfiguration = adapterConfiguration;
+        this.adapterEnvironment = adapterEnvironment;
+        this.exceptionHelper = exceptionHelper;
+        this.dbTripEntityPersister = dbTripEntityPersister;
+        this.tripGeotabObjectFeeder = tripGeotabObjectFeeder;
+        this.geotabDeviceFilterer = geotabDeviceFilterer;
+        this.geotabTripDbTripObjectMapper = geotabTripDbTripObjectMapper;
+        this.myGeotabAPIHelper = myGeotabAPIHelper;
+        this.prerequisiteServiceChecker = prerequisiteServiceChecker;
+        this.serviceTracker = serviceTracker;
+        this.stateMachine = stateMachine;
 
-        string CurrentClassName { get => $"{GetType().Assembly.GetName().Name}.{GetType().Name} (v{GetType().Assembly.GetName().Version})"; }
-        string DefaultErrorMessagePrefix { get => $"{CurrentClassName} process caught an exception"; }
+        this.adapterContext = adapterContext;
+        logger.Debug($"{nameof(AdapterDatabaseUnitOfWorkContext)} [Id: {adapterContext.Id}] associated with {CurrentClassName}.");
 
-        // Polly-related items:
-        const int MaxRetries = 10;
-        readonly AsyncRetryPolicy asyncRetryPolicyForDatabaseTransactions;
+        // Setup a database transaction retry policy.
+        asyncRetryPolicyForDatabaseTransactions = DatabaseResilienceHelper.CreateAsyncRetryPolicyForDatabaseTransactions<Exception>(logger);
+    }
 
-        readonly IAdapterConfiguration adapterConfiguration;
-        readonly IAdapterEnvironment<DbOServiceTracking> adapterEnvironment;
-        readonly IExceptionHelper exceptionHelper;
-        readonly IGenericEntityPersister<DbTrip> dbTripEntityPersister;
-        readonly IGenericGeotabObjectFeeder<Trip> tripGeotabObjectFeeder;
-        readonly IGeotabDeviceFilterer geotabDeviceFilterer;
-        readonly IGeotabTripDbTripObjectMapper geotabTripDbTripObjectMapper;
-        readonly IMyGeotabAPIHelper myGeotabAPIHelper;
-        readonly IPrerequisiteServiceChecker<DbOServiceTracking> prerequisiteServiceChecker;
-        readonly IServiceTracker<DbOServiceTracking> serviceTracker;
-        readonly IStateMachine<DbMyGeotabVersionInfo> stateMachine;
+    /// <summary>
+    /// Iteratively executes the business logic until the service is stopped.
+    /// </summary>
+    /// <param name="stoppingToken"></param>
+    /// <returns></returns>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        MethodBase methodBase = MethodBase.GetCurrentMethod();
 
-        readonly Logger logger = LogManager.GetCurrentClassLogger();
-        readonly IGenericDatabaseUnitOfWorkContext<AdapterDatabaseUnitOfWorkContext> adapterContext;
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="TripProcessor"/> class.
-        /// </summary>
-        public TripProcessor(IAdapterConfiguration adapterConfiguration, IAdapterEnvironment<DbOServiceTracking> adapterEnvironment, IExceptionHelper exceptionHelper, IGenericEntityPersister<DbTrip> dbTripEntityPersister, IGenericGeotabObjectFeeder<Trip> tripGeotabObjectFeeder, IGeotabDeviceFilterer geotabDeviceFilterer, IGeotabTripDbTripObjectMapper geotabTripDbTripObjectMapper, IMyGeotabAPIHelper myGeotabAPIHelper, IPrerequisiteServiceChecker<DbOServiceTracking> prerequisiteServiceChecker, IServiceTracker<DbOServiceTracking> serviceTracker, IStateMachine<DbMyGeotabVersionInfo> stateMachine, IGenericDatabaseUnitOfWorkContext<AdapterDatabaseUnitOfWorkContext> adapterContext)
+        while (!stoppingToken.IsCancellationRequested)
         {
-            this.adapterConfiguration = adapterConfiguration;
-            this.adapterEnvironment = adapterEnvironment;
-            this.exceptionHelper = exceptionHelper;
-            this.dbTripEntityPersister = dbTripEntityPersister;
-            this.tripGeotabObjectFeeder = tripGeotabObjectFeeder;
-            this.geotabDeviceFilterer = geotabDeviceFilterer;
-            this.geotabTripDbTripObjectMapper = geotabTripDbTripObjectMapper;
-            this.myGeotabAPIHelper = myGeotabAPIHelper;
-            this.prerequisiteServiceChecker = prerequisiteServiceChecker;
-            this.serviceTracker = serviceTracker;
-            this.stateMachine = stateMachine;
+            await WaitForPrerequisiteServicesIfNeededAsync(stoppingToken);
 
-            this.adapterContext = adapterContext;
-            logger.Debug($"{nameof(AdapterDatabaseUnitOfWorkContext)} [Id: {adapterContext.Id}] associated with {CurrentClassName}.");
-
-            // Setup a database transaction retry policy.
-            asyncRetryPolicyForDatabaseTransactions = DatabaseResilienceHelper.CreateAsyncRetryPolicyForDatabaseTransactions<Exception>(logger);
-        }
-
-        /// <summary>
-        /// Iteratively executes the business logic until the service is stopped.
-        /// </summary>
-        /// <param name="stoppingToken"></param>
-        /// <returns></returns>
-        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-        {
-            MethodBase methodBase = MethodBase.GetCurrentMethod();
-
-            while (!stoppingToken.IsCancellationRequested)
+            // Abort if waiting for connectivity restoration.
+            if (stateMachine.CurrentState == State.Waiting)
             {
-                await WaitForPrerequisiteServicesIfNeededAsync(stoppingToken);
+                feedVersionRollbackRequired = true;
+                await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+                continue;
+            }
 
-                // Abort if waiting for connectivity restoration.
-                if (stateMachine.CurrentState == State.Waiting)
+            try
+            {
+                logger.Trace($"Started iteration of {methodBase.ReflectedType.Name}.{methodBase.Name}");
+
+                using (CancellationTokenSource cancellationTokenSource = new())
                 {
-                    feedVersionRollbackRequired = true;
-                    await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
-                    continue;
-                }
+                    DbOServiceTracking dbOServiceTracking = await serviceTracker.GetTripServiceInfoAsync();
 
-                try
-                {
-                    logger.Trace($"Started iteration of {methodBase.ReflectedType.Name}.{methodBase.Name}");
-
-                    using (var cancellationTokenSource = new CancellationTokenSource())
+                    // Initialize the Geotab object feeder.
+                    if (tripGeotabObjectFeeder.IsInitialized == false)
                     {
-                        var dbOServiceTracking = await serviceTracker.GetTripServiceInfoAsync();
-
-                        // Initialize the Geotab object feeder.
-                        if (tripGeotabObjectFeeder.IsInitialized == false)
-                        {
-                            await tripGeotabObjectFeeder.InitializeAsync(cancellationTokenSource, adapterConfiguration.TripFeedIntervalSeconds, myGeotabAPIHelper.GetFeedResultLimitDefault, (long?)dbOServiceTracking.LastProcessedFeedVersion);
-                        }
-
-                        // If this is the first iteration after a connectivity disruption, roll-back the LastFeedVersion of the GeotabObjectFeeder to the last processed feed version that was committed to the database and set the LastFeedRetrievalTimeUtc to DateTime.MinValue to start processing without further delay.
-                        if (feedVersionRollbackRequired == true)
-                        {
-                            tripGeotabObjectFeeder.LastFeedVersion = dbOServiceTracking.LastProcessedFeedVersion;
-                            tripGeotabObjectFeeder.LastFeedRetrievalTimeUtc = DateTime.MinValue;
-                            feedVersionRollbackRequired = false;
-                        }
-
-                        // Get a batch of Trip objects from Geotab.
-                        await tripGeotabObjectFeeder.GetFeedDataBatchAsync(cancellationTokenSource);
-                        stoppingToken.ThrowIfCancellationRequested();
-
-                        // Process any returned Trips.
-                        var trips = tripGeotabObjectFeeder.GetFeedResultDataValuesList();
-                        var dbTripsToPersist = new List<DbTrip>();
-                        if (trips.Any())
-                        {
-                            // Apply tracked device filter (if configured in appsettings.json).
-                            var filteredTrips = await geotabDeviceFilterer.ApplyDeviceFilterAsync(cancellationTokenSource, trips);
-
-                            // Map the Trip objects to DbTrip entities.
-                            dbTripsToPersist = geotabTripDbTripObjectMapper.CreateEntities(filteredTrips);
-
-                            stoppingToken.ThrowIfCancellationRequested();
-                        }
-
-                        // Persist changes to database.
-                        await asyncRetryPolicyForDatabaseTransactions.ExecuteAsync(async pollyContext =>
-                        {
-                            using (var adapterUOW = adapterContext.CreateUnitOfWork(Databases.AdapterDatabase))
-                            {
-                                try
-                                {
-                                    // DbTrip:
-                                    await dbTripEntityPersister.PersistEntitiesToDatabaseAsync(adapterContext, dbTripsToPersist, cancellationTokenSource, Logging.LogLevel.Info);
-
-                                    // DbOServiceTracking:
-                                    if (dbTripsToPersist.Any())
-                                    {
-                                        await serviceTracker.UpdateDbOServiceTrackingRecordAsync(adapterContext, AdapterService.TripProcessor, tripGeotabObjectFeeder.LastFeedRetrievalTimeUtc, tripGeotabObjectFeeder.LastFeedVersion);
-                                    }
-                                    else
-                                    {
-                                        // No Trips were returned, but the OServiceTracking record for this service still needs to be updated to show that the service is operating.
-                                        await serviceTracker.UpdateDbOServiceTrackingRecordAsync(adapterContext, AdapterService.TripProcessor, DateTime.UtcNow);
-                                    }
-
-                                    // Commit transactions:
-                                    await adapterUOW.CommitAsync();
-                                }
-                                catch (Exception ex)
-                                {
-                                    exceptionHelper.LogException(ex, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
-                                    await adapterUOW.RollBackAsync();
-                                    throw;
-                                }
-                            }
-                        }, new Context());
-
-                        // Clear FeedResultData.
-                        tripGeotabObjectFeeder.FeedResultData.Clear();
+                        await tripGeotabObjectFeeder.InitializeAsync(cancellationTokenSource, adapterConfiguration.TripFeedIntervalSeconds, myGeotabAPIHelper.GetFeedResultLimitDefault, (long?)dbOServiceTracking.LastProcessedFeedVersion);
                     }
 
-                    logger.Trace($"Completed iteration of {methodBase.ReflectedType.Name}.{methodBase.Name}");
+                    // If this is the first iteration after a connectivity disruption, roll-back the LastFeedVersion of the GeotabObjectFeeder to the last processed feed version that was committed to the database and set the LastFeedRetrievalTimeUtc to DateTime.MinValue to start processing without further delay.
+                    if (feedVersionRollbackRequired == true)
+                    {
+                        tripGeotabObjectFeeder.LastFeedVersion = dbOServiceTracking.LastProcessedFeedVersion;
+                        tripGeotabObjectFeeder.LastFeedRetrievalTimeUtc = DateTime.MinValue;
+                        feedVersionRollbackRequired = false;
+                    }
+
+                    // Get a batch of Trip objects from Geotab.
+                    await tripGeotabObjectFeeder.GetFeedDataBatchAsync(cancellationTokenSource);
+                    stoppingToken.ThrowIfCancellationRequested();
+
+                    // Process any returned Trips.
+                    List<Trip> trips = tripGeotabObjectFeeder.GetFeedResultDataValuesList();
+                    List<DbTrip> dbTripsToPersist = new();
+                    if (trips.Any())
+                    {
+                        // Apply tracked device filter (if configured in appsettings.json).
+                        List<Trip> filteredTrips = await geotabDeviceFilterer.ApplyDeviceFilterAsync(cancellationTokenSource, trips);
+
+                        // Map the Trip objects to DbTrip entities.
+                        dbTripsToPersist = geotabTripDbTripObjectMapper.CreateEntities(filteredTrips);
+
+                        stoppingToken.ThrowIfCancellationRequested();
+                    }
+
+                    // Persist changes to database.
+                    await asyncRetryPolicyForDatabaseTransactions.ExecuteAsync(async pollyContext =>
+                    {
+                        using (UnitOfWork adapterUOW = adapterContext.CreateUnitOfWork(Databases.AdapterDatabase))
+                        {
+                            try
+                            {
+                                // DbTrip:
+                                await dbTripEntityPersister.PersistEntitiesToDatabaseAsync(adapterContext, dbTripsToPersist, cancellationTokenSource, Logging.LogLevel.Info);
+
+                                // DbOServiceTracking:
+                                if (dbTripsToPersist.Any())
+                                {
+                                    await serviceTracker.UpdateDbOServiceTrackingRecordAsync(adapterContext, AdapterService.TripProcessor, tripGeotabObjectFeeder.LastFeedRetrievalTimeUtc, tripGeotabObjectFeeder.LastFeedVersion);
+                                }
+                                else
+                                {
+                                    // No Trips were returned, but the OServiceTracking record for this service still needs to be updated to show that the service is operating.
+                                    await serviceTracker.UpdateDbOServiceTrackingRecordAsync(adapterContext, AdapterService.TripProcessor, DateTime.UtcNow);
+                                }
+
+                                // Commit transactions:
+                                await adapterUOW.CommitAsync();
+                            }
+                            catch (Exception ex)
+                            {
+                                exceptionHelper.LogException(ex, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
+                                await adapterUOW.RollBackAsync();
+                                throw;
+                            }
+                        }
+                    }, new Context());
+
+                    // Clear FeedResultData.
+                    tripGeotabObjectFeeder.FeedResultData.Clear();
                 }
-                catch (OperationCanceledException)
+
+                logger.Trace($"Completed iteration of {methodBase.ReflectedType.Name}.{methodBase.Name}");
+            }
+            catch (OperationCanceledException)
+            {
+                string errorMessage = $"{CurrentClassName} process cancelled.";
+                logger.Warn(errorMessage);
+                throw new Exception(errorMessage);
+            }
+            catch (AdapterDatabaseConnectionException databaseConnectionException)
+            {
+                HandleException(databaseConnectionException, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
+            }
+            catch (MyGeotabConnectionException myGeotabConnectionException)
+            {
+                HandleException(myGeotabConnectionException, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
+            }
+            catch (Exception ex)
+            {
+                // If an exception hasn't been handled to this point, log it and kill the process.
+                HandleException(ex, NLogLogLevelName.Fatal, DefaultErrorMessagePrefix);
+            }
+
+            // If the feed is up-to-date, add a delay equivalent to the configured update interval.
+            if (tripGeotabObjectFeeder.FeedCurrent == true)
+            {
+                TimeSpan delayTimeSpan = TimeSpan.FromSeconds(adapterConfiguration.TripFeedIntervalSeconds);
+                logger.Info($"{CurrentClassName} pausing for the configured feed interval ({delayTimeSpan}).");
+                await Task.Delay(delayTimeSpan, stoppingToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Generates and logs an error message for the supplied <paramref name="exception"/>. If the <paramref name="exception"/> is connectivity-related, the <see cref="stateMachine"/> will have its <see cref="IStateMachine.CurrentState"/> and <see cref="IStateMachine.Reason"/> set accordingly. If the value supplied for <paramref name="logLevel"/> is <see cref="NLogLogLevelName.Fatal"/>, the current process will be killed.
+    /// </summary>
+    /// <param name="exception">The <see cref="Exception"/>.</param>
+    /// <param name="logLevel">The <see cref="LogLevel"/> to be used when logging the error message.</param>
+    /// <param name="errorMessagePrefix">The start of the error message, which will be followed by the <see cref="Exception.Message"/>, <see cref="Exception.Source"/> and <see cref="Exception.StackTrace"/>.</param>
+    /// <returns></returns>
+    void HandleException(Exception exception, NLogLogLevelName logLevel, string errorMessagePrefix)
+    {
+        exceptionHelper.LogException(exception, logLevel, errorMessagePrefix);
+        if (exception is AdapterDatabaseConnectionException)
+        {
+            stateMachine.SetState(State.Waiting, StateReason.AdapterDatabaseNotAvailable);
+        }
+        else if (exception is MyGeotabConnectionException)
+        {
+            stateMachine.SetState(State.Waiting, StateReason.MyGeotabNotAvailable);
+        }
+
+        if (logLevel == NLogLogLevelName.Fatal)
+        {
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
+    }
+
+    /// <summary>
+    /// Starts the current <see cref="TripProcessor"/> instance.
+    /// </summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+    /// <returns></returns>
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        List<DbOServiceTracking> dbOserviceTrackings = await serviceTracker.GetDbOServiceTrackingListAsync();
+        adapterEnvironment.ValidateAdapterEnvironment(dbOserviceTrackings, AdapterService.TripProcessor, adapterConfiguration.DisableMachineNameValidation);
+        await asyncRetryPolicyForDatabaseTransactions.ExecuteAsync(async pollyContext =>
+        {
+            using (UnitOfWork adapterUOW = adapterContext.CreateUnitOfWork(Databases.AdapterDatabase))
+            {
+                try
                 {
-                    string errorMessage = $"{CurrentClassName} process cancelled.";
-                    logger.Warn(errorMessage);
-                    throw new Exception(errorMessage);
-                }
-                catch (AdapterDatabaseConnectionException databaseConnectionException)
-                {
-                    HandleException(databaseConnectionException, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
-                }
-                catch (MyGeotabConnectionException myGeotabConnectionException)
-                {
-                    HandleException(myGeotabConnectionException, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
+                    await serviceTracker.UpdateDbOServiceTrackingRecordAsync(adapterContext, AdapterService.TripProcessor, adapterEnvironment.AdapterVersion.ToString(), adapterEnvironment.AdapterMachineName);
+                    await adapterUOW.CommitAsync();
                 }
                 catch (Exception ex)
                 {
-                    // If an exception hasn't been handled to this point, log it and kill the process.
-                    HandleException(ex, NLogLogLevelName.Fatal, DefaultErrorMessagePrefix);
-                }
-
-                // If the feed is up-to-date, add a delay equivalent to the configured update interval.
-                if (tripGeotabObjectFeeder.FeedCurrent == true)
-                {
-                    var delayTimeSpan = TimeSpan.FromSeconds(adapterConfiguration.TripFeedIntervalSeconds);
-                    logger.Info($"{CurrentClassName} pausing for the configured feed interval ({delayTimeSpan}).");
-                    await Task.Delay(delayTimeSpan, stoppingToken);
+                    exceptionHelper.LogException(ex, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
+                    await adapterUOW.RollBackAsync();
+                    throw;
                 }
             }
-        }
+        }, new Context());
 
-        /// <summary>
-        /// Generates and logs an error message for the supplied <paramref name="exception"/>. If the <paramref name="exception"/> is connectivity-related, the <see cref="stateMachine"/> will have its <see cref="IStateMachine.CurrentState"/> and <see cref="IStateMachine.Reason"/> set accordingly. If the value supplied for <paramref name="logLevel"/> is <see cref="NLogLogLevelName.Fatal"/>, the current process will be killed.
-        /// </summary>
-        /// <param name="exception">The <see cref="Exception"/>.</param>
-        /// <param name="logLevel">The <see cref="LogLevel"/> to be used when logging the error message.</param>
-        /// <param name="errorMessagePrefix">The start of the error message, which will be followed by the <see cref="Exception.Message"/>, <see cref="Exception.Source"/> and <see cref="Exception.StackTrace"/>.</param>
-        /// <returns></returns>
-        void HandleException(Exception exception, NLogLogLevelName logLevel, string errorMessagePrefix)
+        // Only start this service if it has been configured to be enabled.
+        if (adapterConfiguration.UseDataModel2 == false && adapterConfiguration.EnableTripFeed == true)
         {
-            exceptionHelper.LogException(exception, logLevel, errorMessagePrefix);
-            if (exception is AdapterDatabaseConnectionException)
-            {
-                stateMachine.SetState(State.Waiting, StateReason.AdapterDatabaseNotAvailable);
-            }
-            else if (exception is MyGeotabConnectionException)
-            {
-                stateMachine.SetState(State.Waiting, StateReason.MyGeotabNotAvailable);
-            }
-
-            if (logLevel == NLogLogLevelName.Fatal)
-            {
-                System.Diagnostics.Process.GetCurrentProcess().Kill();
-            }
+            logger.Info($"******** STARTING SERVICE: {CurrentClassName}");
+            await base.StartAsync(cancellationToken);
         }
-
-        /// <summary>
-        /// Starts the current <see cref="TripProcessor"/> instance.
-        /// </summary>
-        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
-        /// <returns></returns>
-        public override async Task StartAsync(CancellationToken cancellationToken)
+        else
         {
-            var dbOserviceTrackings = await serviceTracker.GetDbOServiceTrackingListAsync();
-            adapterEnvironment.ValidateAdapterEnvironment(dbOserviceTrackings, AdapterService.TripProcessor, adapterConfiguration.DisableMachineNameValidation);
-            await asyncRetryPolicyForDatabaseTransactions.ExecuteAsync(async pollyContext =>
-            {
-                using (var adapterUOW = adapterContext.CreateUnitOfWork(Databases.AdapterDatabase))
-                {
-                    try
-                    {
-                        await serviceTracker.UpdateDbOServiceTrackingRecordAsync(adapterContext, AdapterService.TripProcessor, adapterEnvironment.AdapterVersion.ToString(), adapterEnvironment.AdapterMachineName);
-                        await adapterUOW.CommitAsync();
-                    }
-                    catch (Exception ex)
-                    {
-                        exceptionHelper.LogException(ex, NLogLogLevelName.Error, DefaultErrorMessagePrefix);
-                        await adapterUOW.RollBackAsync();
-                        throw;
-                    }
-                }
-            }, new Context());
-
-            // Only start this service if it has been configured to be enabled.
-            if (adapterConfiguration.UseDataModel2 == false && adapterConfiguration.EnableTripFeed == true)
-            {
-                logger.Info($"******** STARTING SERVICE: {CurrentClassName}");
-                await base.StartAsync(cancellationToken);
-            }
-            else
-            {
-                logger.Warn($"******** WARNING - SERVICE DISABLED: The {CurrentClassName} service has not been enabled and will NOT be started.");
-            }
+            logger.Warn($"******** WARNING - SERVICE DISABLED: The {CurrentClassName} service has not been enabled and will NOT be started.");
         }
+    }
 
-        /// <summary>
-        /// Stops the current <see cref="TripProcessor"/> instance.
-        /// </summary>
-        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
-        /// <returns></returns>
-        public override Task StopAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Stops the current <see cref="TripProcessor"/> instance.
+    /// </summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+    /// <returns></returns>
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        logger.Info($"******** STOPPED SERVICE: {CurrentClassName} ********");
+        return base.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Checks whether any prerequisite services have been run and are currently running. If any of prerequisite services have not yet been run or are not currently running, details will be logged and this service will pause operation, repeating this check intermittently until all prerequisite services are running.
+    /// </summary>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+    /// <returns></returns>
+    async Task WaitForPrerequisiteServicesIfNeededAsync(CancellationToken cancellationToken)
+    {
+        List<AdapterService> prerequisiteServices = new()
         {
-            logger.Info($"******** STOPPED SERVICE: {CurrentClassName} ********");
-            return base.StopAsync(cancellationToken);
-        }
+            AdapterService.DeviceProcessor,
+            AdapterService.UserProcessor
+        };
 
-        /// <summary>
-        /// Checks whether any prerequisite services have been run and are currently running. If any of prerequisite services have not yet been run or are not currently running, details will be logged and this service will pause operation, repeating this check intermittently until all prerequisite services are running.
-        /// </summary>
-        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
-        /// <returns></returns>
-        async Task WaitForPrerequisiteServicesIfNeededAsync(CancellationToken cancellationToken)
-        {
-            var prerequisiteServices = new List<AdapterService>
-            {
-                AdapterService.DeviceProcessor,
-                AdapterService.UserProcessor
-            };
-
-            await prerequisiteServiceChecker.WaitForPrerequisiteServicesIfNeededAsync(CurrentClassName, prerequisiteServices, cancellationToken);
-        }
+        await prerequisiteServiceChecker.WaitForPrerequisiteServicesIfNeededAsync(CurrentClassName, prerequisiteServices, cancellationToken);
     }
 }

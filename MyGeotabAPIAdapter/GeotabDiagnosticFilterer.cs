@@ -9,99 +9,98 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Reflection;
 
-namespace MyGeotabAPIAdapter
+namespace MyGeotabAPIAdapter;
+
+/// <summary>
+/// A class that is used to filter lists of <see cref="Entity"/>s that are related to <see cref="Diagnostic"/>s based on the <see cref="AdapterConfiguration.DiagnosticsToTrackList"/> and the <see cref="AdapterConfiguration.ExcludeDiagnosticsToTrack"/> setting value.
+/// </summary>
+internal class GeotabDiagnosticFilterer : IGeotabDiagnosticFilterer
 {
+    static string CurrentClassName { get => nameof(GeotabDiagnosticFilterer); }
+
+    readonly IAdapterConfiguration adapterConfiguration;
+    readonly IGenericGeotabObjectFiltererBase<Diagnostic> genericGeotabObjectFiltererBase;
+    readonly IMyGeotabAPIHelper myGeotabAPIHelper;
+
+    readonly Logger logger = LogManager.GetCurrentClassLogger();
+
+    /// <inheritdoc/>
+    public string Id { get; private set; }
+
     /// <summary>
-    /// A class that is used to filter lists of <see cref="Entity"/>s that are related to <see cref="Diagnostic"/>s based on the <see cref="AdapterConfiguration.DiagnosticsToTrackList"/> and the <see cref="AdapterConfiguration.ExcludeDiagnosticsToTrack"/> setting value.
+    /// Initializes a new instance of the <see cref="GeotabDiagnosticFilterer"/> class.
     /// </summary>
-    internal class GeotabDiagnosticFilterer : IGeotabDiagnosticFilterer
+    public GeotabDiagnosticFilterer(IAdapterConfiguration adapterConfiguration, IGenericGeotabObjectFiltererBase<Diagnostic> genericGeotabObjectFiltererBase, IMyGeotabAPIHelper myGeotabAPIHelper)
     {
-        static string CurrentClassName { get => nameof(GeotabDiagnosticFilterer); }
+        this.adapterConfiguration = adapterConfiguration;
+        this.genericGeotabObjectFiltererBase = genericGeotabObjectFiltererBase;
+        this.myGeotabAPIHelper = myGeotabAPIHelper;
 
-        readonly IAdapterConfiguration adapterConfiguration;
-        readonly IGenericGeotabObjectFiltererBase<Diagnostic> genericGeotabObjectFiltererBase;
-        readonly IMyGeotabAPIHelper myGeotabAPIHelper;
+        Id = Guid.NewGuid().ToString();
+        logger.Debug($"{nameof(GeotabDiagnosticFilterer)} [Id: {Id}] created.");
+    }
 
-        readonly Logger logger = LogManager.GetCurrentClassLogger();
+    /// <inheritdoc/>
+    public async Task<List<T>> ApplyDiagnosticFilterAsync<T>(CancellationTokenSource cancellationTokenSource, List<T> entitiesToBeFiltered) where T : Entity
+    {
+        MethodBase methodBase = MethodBase.GetCurrentMethod();
 
-        /// <inheritdoc/>
-        public string Id { get; private set; }
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="GeotabDiagnosticFilterer"/> class.
-        /// </summary>
-        public GeotabDiagnosticFilterer(IAdapterConfiguration adapterConfiguration, IGenericGeotabObjectFiltererBase<Diagnostic> genericGeotabObjectFiltererBase, IMyGeotabAPIHelper myGeotabAPIHelper)
+        if (genericGeotabObjectFiltererBase.IsInitialized == false)
         {
-            this.adapterConfiguration = adapterConfiguration;
-            this.genericGeotabObjectFiltererBase = genericGeotabObjectFiltererBase;
-            this.myGeotabAPIHelper = myGeotabAPIHelper;
-
-            Id = Guid.NewGuid().ToString();
-            logger.Debug($"{nameof(GeotabDiagnosticFilterer)} [Id: {Id}] created.");
+            await genericGeotabObjectFiltererBase.InitializeAsync(cancellationTokenSource, adapterConfiguration.DiagnosticsToTrackList, adapterConfiguration.DiagnosticCacheIntervalDailyReferenceStartTimeUTC, adapterConfiguration.DiagnosticCacheUpdateIntervalMinutes, adapterConfiguration.DiagnosticCacheRefreshIntervalMinutes, myGeotabAPIHelper.GetFeedResultLimitDefault, true);
         }
 
-        /// <inheritdoc/>
-        public async Task<List<T>> ApplyDiagnosticFilterAsync<T>(CancellationTokenSource cancellationTokenSource, List<T> entitiesToBeFiltered) where T : Entity
+        List<T> filteredEntities = new();
+        if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.IsEmpty)
         {
-            MethodBase methodBase = MethodBase.GetCurrentMethod();
-
-            if (genericGeotabObjectFiltererBase.IsInitialized == false)
+            // No specific Diagnostics are being tracked. All entities in the list should be kept.
+            filteredEntities.AddRange(entitiesToBeFiltered);
+        }
+        else
+        {
+            // Certain Diagnostics are being tracked. Iterate through the list of entities to be filtered and keep only those that represent Diagnostics that are being tracked.
+            string entityTypeName = typeof(T).Name;
+            foreach (T entityToBeEvaluated in entitiesToBeFiltered)
             {
-                await genericGeotabObjectFiltererBase.InitializeAsync(cancellationTokenSource, adapterConfiguration.DiagnosticsToTrackList, adapterConfiguration.DiagnosticCacheIntervalDailyReferenceStartTimeUTC, adapterConfiguration.DiagnosticCacheUpdateIntervalMinutes, adapterConfiguration.DiagnosticCacheRefreshIntervalMinutes, myGeotabAPIHelper.GetFeedResultLimitDefault, true);
-            }
-
-            var filteredEntities = new List<T>();
-            if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.IsEmpty)
-            {
-                // No specific Diagnostics are being tracked. All entities in the list should be kept.
-                filteredEntities.AddRange(entitiesToBeFiltered);
-            }
-            else
-            {
-                // Certain Diagnostics are being tracked. Iterate through the list of entities to be filtered and keep only those that represent Diagnostics that are being tracked.
-                string entityTypeName = typeof(T).Name;
-                foreach (var entityToBeEvaluated in entitiesToBeFiltered)
+                Diagnostic entityToBeEvaluatedDiagnostic = NoDiagnostic.Value;
+                string errorMessage = "";
+                switch (entityTypeName)
                 {
-                    Diagnostic entityToBeEvaluatedDiagnostic = NoDiagnostic.Value;
-                    string errorMessage = "";
-                    switch (entityTypeName)
-                    {
-                        case nameof(FaultData):
-                            var faultDataToBeEvaluated = entityToBeEvaluated as FaultData;
-                            entityToBeEvaluatedDiagnostic = faultDataToBeEvaluated.Diagnostic;
-                            break;
-                        case nameof(StatusData):
-                            var statusDataToBeEvaluated = entityToBeEvaluated as StatusData;
-                            entityToBeEvaluatedDiagnostic = statusDataToBeEvaluated.Diagnostic;
-                            break;
-                        default:
-                            errorMessage = $"The entity type '{entityTypeName}' is not supported by the '{methodBase.ReflectedType.Name}' method.";
-                            logger.Error(errorMessage);
-                            throw new Exception(errorMessage);
-                    }
+                    case nameof(FaultData):
+                        FaultData faultDataToBeEvaluated = entityToBeEvaluated as FaultData;
+                        entityToBeEvaluatedDiagnostic = faultDataToBeEvaluated.Diagnostic;
+                        break;
+                    case nameof(StatusData):
+                        StatusData statusDataToBeEvaluated = entityToBeEvaluated as StatusData;
+                        entityToBeEvaluatedDiagnostic = statusDataToBeEvaluated.Diagnostic;
+                        break;
+                    default:
+                        errorMessage = $"The entity type '{entityTypeName}' is not supported by the '{methodBase.ReflectedType.Name}' method.";
+                        logger.Error(errorMessage);
+                        throw new Exception(errorMessage);
+                }
 
-                    if (entityToBeEvaluatedDiagnostic != null)
+                if (entityToBeEvaluatedDiagnostic != null)
+                {
+                    if (adapterConfiguration.ExcludeDiagnosticsToTrack == false)
                     {
-                        if (adapterConfiguration.ExcludeDiagnosticsToTrack == false)
+                        // If ExcludeDiagnosticsToTrack is false, then the entities that are returned should be those that match the DiagnosticsToTrackList.
+                        if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.ContainsKey(entityToBeEvaluatedDiagnostic.Id))
                         {
-                            // If ExcludeDiagnosticsToTrack is false, then the entities that are returned should be those that match the DiagnosticsToTrackList.
-                            if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.ContainsKey(entityToBeEvaluatedDiagnostic.Id))
-                            {
-                                filteredEntities.Add(entityToBeEvaluated);
-                            }
+                            filteredEntities.Add(entityToBeEvaluated);
                         }
-                        else
+                    }
+                    else
+                    {
+                        // If ExcludeDiagnosticsToTrack is true, then the entities that are returned should be those that do not match the DiagnosticsToTrackList.
+                        if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.ContainsKey(entityToBeEvaluatedDiagnostic.Id) == false)
                         {
-                            // If ExcludeDiagnosticsToTrack is true, then the entities that are returned should be those that do not match the DiagnosticsToTrackList.
-                            if (genericGeotabObjectFiltererBase.GeotabObjectsToFilterOn.ContainsKey(entityToBeEvaluatedDiagnostic.Id) == false)
-                            {
-                                filteredEntities.Add(entityToBeEvaluated);
-                            }
+                            filteredEntities.Add(entityToBeEvaluated);
                         }
                     }
                 }
             }
-            return filteredEntities;
         }
+        return filteredEntities;
     }
 }

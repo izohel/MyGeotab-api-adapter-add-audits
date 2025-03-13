@@ -1,20 +1,19 @@
 ﻿using MyGeotabAPIAdapter.Services;
 
-namespace MyGeotabAPIAdapter
+namespace MyGeotabAPIAdapter;
+
+/// <summary>
+/// Interface for a class that tracks the <see cref="Orchestrator"/> service.
+/// </summary>
+internal interface IOrchestratorServiceTracker
 {
     /// <summary>
-    /// Interface for a class that tracks the <see cref="Orchestrator"/> service.
+    /// A unique identifier assigned during instantiation. Intended for debugging purposes.
     /// </summary>
-    internal interface IOrchestratorServiceTracker
-    {
-        /// <summary>
-        /// A unique identifier assigned during instantiation. Intended for debugging purposes.
-        /// </summary>
-        string Id { get; }
+    string Id { get; }
 
-        /// <summary>
-        /// Indicates whether the <see cref="Orchestrator"/> service has been initialized.
-        /// </summary>
-        bool OrchestratorServiceInitialized { get; set; }
-    }
+    /// <summary>
+    /// Indicates whether the <see cref="Orchestrator"/> service has been initialized.
+    /// </summary>
+    bool OrchestratorServiceInitialized { get; set; }
 }

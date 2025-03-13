@@ -4,163 +4,162 @@ using MyGeotabAPIAdapter.Database;
 using MyGeotabAPIAdapter.Database.Models;
 using MyGeotabAPIAdapter.Helpers;
 
-namespace MyGeotabAPIAdapter.GeotabObjectMappers
+namespace MyGeotabAPIAdapter.GeotabObjectMappers;
+
+/// <summary>
+/// A class with methods involving mapping between <see cref="Diagnostic"/> and <see cref="DbDiagnostic2"/> entities.
+/// </summary>
+public class GeotabDiagnosticDbDiagnostic2ObjectMapper : IGeotabDiagnosticDbDiagnostic2ObjectMapper
 {
-    /// <summary>
-    /// A class with methods involving mapping between <see cref="Diagnostic"/> and <see cref="DbDiagnostic2"/> entities.
-    /// </summary>
-    public class GeotabDiagnosticDbDiagnostic2ObjectMapper : IGeotabDiagnosticDbDiagnostic2ObjectMapper
+    // OBD-II DTC prefixes associated with Controller Ids.
+    const string OBD2DTCPrefixBody = "B";
+    const string OBD2DTCPrefixChassis = "C";
+    const string OBD2DTCPrefixNetworking = "U";
+    const string OBD2DTCPrefixPowertrain = "P";
+
+    readonly IStringHelper stringHelper;
+
+    public GeotabDiagnosticDbDiagnostic2ObjectMapper(IStringHelper stringHelper)
     {
-        // OBD-II DTC prefixes associated with Controller Ids.
-        const string OBD2DTCPrefixBody = "B";
-        const string OBD2DTCPrefixChassis = "C";
-        const string OBD2DTCPrefixNetworking = "U";
-        const string OBD2DTCPrefixPowertrain = "P";
+        this.stringHelper = stringHelper;
+    }
 
-        readonly IStringHelper stringHelper;
+    /// <inheritdoc/>
+    public DbDiagnostic2 CreateEntity(Diagnostic entityToMapTo, Common.DatabaseRecordStatus entityStatus = Common.DatabaseRecordStatus.Active)
+    {
+        Source diagnosticSource = entityToMapTo.Source;
+        UnitOfMeasure diagnosticUnitOfMeasure = entityToMapTo.UnitOfMeasure;
+        Controller diagnosticController = entityToMapTo.Controller;
+        Id? diagnosticId = entityToMapTo.Id;
+        string? geotabGUID = diagnosticId.GetValue().ToString();
+        bool isShimId = (diagnosticId.GetType().Name == "ShimId");
 
-        public GeotabDiagnosticDbDiagnostic2ObjectMapper(IStringHelper stringHelper)
+        DbDiagnostic2 dbDiagnostic2 = new()
         {
-            this.stringHelper = stringHelper;
-        }
+            DatabaseWriteOperationType = Database.Common.DatabaseWriteOperationType.Insert,
+            DiagnosticCode = entityToMapTo.Code,
+            DiagnosticName = entityToMapTo.Name,
+            DiagnosticSourceId = diagnosticSource.Id.ToString(),
+            DiagnosticSourceName = diagnosticSource.Name,
+            DiagnosticUnitOfMeasureId = diagnosticUnitOfMeasure.Id.ToString(),
+            DiagnosticUnitOfMeasureName = diagnosticUnitOfMeasure.Name,
+            EntityStatus = (int)entityStatus,
+            GeotabId = entityToMapTo.Id.ToString(),
+            GeotabGUIDString = geotabGUID,
+            HasShimId = isShimId,
+            RecordLastChangedUtc = DateTime.UtcNow
+        };
 
-        /// <inheritdoc/>
-        public DbDiagnostic2 CreateEntity(Diagnostic entityToMapTo, Common.DatabaseRecordStatus entityStatus = Common.DatabaseRecordStatus.Active)
+        if (diagnosticController != null)
         {
-            Source diagnosticSource = entityToMapTo.Source;
-            UnitOfMeasure diagnosticUnitOfMeasure = entityToMapTo.UnitOfMeasure;
-            Controller diagnosticController = entityToMapTo.Controller;
-            var diagnosticId = entityToMapTo.Id;
-            var geotabGUID = diagnosticId.GetValue().ToString();
-            var isShimId = (diagnosticId.GetType().Name == "ShimId");
+            dbDiagnostic2.ControllerId = diagnosticController.Id.ToString();
 
-            DbDiagnostic2 dbDiagnostic2 = new()
+            // Derive the OBD-II Diagnostic Trouble Code (DTC), if applicable.
+            if (dbDiagnostic2.DiagnosticSourceId == KnownId.SourceObdId.ToString() || dbDiagnostic2.DiagnosticSourceId == KnownId.SourceObdSaId.ToString())
             {
-                DatabaseWriteOperationType = Database.Common.DatabaseWriteOperationType.Insert,
-                DiagnosticCode = entityToMapTo.Code,
-                DiagnosticName = entityToMapTo.Name,
-                DiagnosticSourceId = diagnosticSource.Id.ToString(),
-                DiagnosticSourceName = diagnosticSource.Name,
-                DiagnosticUnitOfMeasureId = diagnosticUnitOfMeasure.Id.ToString(),
-                DiagnosticUnitOfMeasureName = diagnosticUnitOfMeasure.Name,
-                EntityStatus = (int)entityStatus,
-                GeotabId = entityToMapTo.Id.ToString(),
-                GeotabGUIDString = geotabGUID,
-                HasShimId = isShimId,
-                RecordLastChangedUtc = DateTime.UtcNow
-            };
-
-            if (diagnosticController != null)
-            {
-                dbDiagnostic2.ControllerId = diagnosticController.Id.ToString();
-
-                // Derive the OBD-II Diagnostic Trouble Code (DTC), if applicable.
-                if (dbDiagnostic2.DiagnosticSourceId == KnownId.SourceObdId.ToString() || dbDiagnostic2.DiagnosticSourceId == KnownId.SourceObdSaId.ToString())
+                int diagnosticCode;
+                if (entityToMapTo.Code != null)
                 {
-                    int diagnosticCode;
-                    if (entityToMapTo.Code != null)
+                    diagnosticCode = (int)entityToMapTo.Code;
+                    string dtcPrefix = "";
+                    switch (diagnosticController.Id.ToString())
                     {
-                        diagnosticCode = (int)entityToMapTo.Code;
-                        string dtcPrefix = "";
-                        switch (diagnosticController.Id.ToString())
-                        {
-                            case nameof(KnownId.ControllerObdPowertrainId):
-                                dtcPrefix = OBD2DTCPrefixPowertrain;
-                                break;
-                            case nameof(KnownId.ControllerObdWwhPowertrainId):
-                                dtcPrefix = OBD2DTCPrefixPowertrain;
-                                break;
-                            case nameof(KnownId.ControllerObdBodyId):
-                                dtcPrefix = OBD2DTCPrefixBody;
-                                break;
-                            case nameof(KnownId.ControllerObdWwhBodyId):
-                                dtcPrefix = OBD2DTCPrefixBody;
-                                break;
-                            case nameof(KnownId.ControllerObdChassisId):
-                                dtcPrefix = OBD2DTCPrefixChassis;
-                                break;
-                            case nameof(KnownId.ControllerObdWwhChassisId):
-                                dtcPrefix = OBD2DTCPrefixChassis;
-                                break;
-                            case nameof(KnownId.ControllerObdNetworkingId):
-                                dtcPrefix = OBD2DTCPrefixNetworking;
-                                break;
-                            case nameof(KnownId.ControllerObdWwhNetworkingId):
-                                dtcPrefix = OBD2DTCPrefixNetworking;
-                                break;
-                            default:
-                                break;
-                        }
-                        if (dtcPrefix.Length > 0)
-                        {
-                            string dtc = Convert.ToString(diagnosticCode, 16).PadLeft(4, '0');
-                            dbDiagnostic2.OBD2DTC = $"{dtcPrefix}{dtc.ToUpper()}";
-                        }
+                        case nameof(KnownId.ControllerObdPowertrainId):
+                            dtcPrefix = OBD2DTCPrefixPowertrain;
+                            break;
+                        case nameof(KnownId.ControllerObdWwhPowertrainId):
+                            dtcPrefix = OBD2DTCPrefixPowertrain;
+                            break;
+                        case nameof(KnownId.ControllerObdBodyId):
+                            dtcPrefix = OBD2DTCPrefixBody;
+                            break;
+                        case nameof(KnownId.ControllerObdWwhBodyId):
+                            dtcPrefix = OBD2DTCPrefixBody;
+                            break;
+                        case nameof(KnownId.ControllerObdChassisId):
+                            dtcPrefix = OBD2DTCPrefixChassis;
+                            break;
+                        case nameof(KnownId.ControllerObdWwhChassisId):
+                            dtcPrefix = OBD2DTCPrefixChassis;
+                            break;
+                        case nameof(KnownId.ControllerObdNetworkingId):
+                            dtcPrefix = OBD2DTCPrefixNetworking;
+                            break;
+                        case nameof(KnownId.ControllerObdWwhNetworkingId):
+                            dtcPrefix = OBD2DTCPrefixNetworking;
+                            break;
+                        default:
+                            break;
+                    }
+                    if (dtcPrefix.Length > 0)
+                    {
+                        string dtc = Convert.ToString(diagnosticCode, 16).PadLeft(4, '0');
+                        dbDiagnostic2.OBD2DTC = $"{dtcPrefix}{dtc.ToUpper()}";
                     }
                 }
             }
-            return dbDiagnostic2;
         }
+        return dbDiagnostic2;
+    }
 
-        /// <summary>
-        /// Returns <c>true</c> if the <paramref name="diagnostic"/> <see cref="Diagnostic.Id"/> is different from the <paramref name="dbDiagnostic"/> <see cref="DbDiagnostic.GeotabId"/>, but the underlying GUIDs are the same. Otherwise, returns <c>false</c>. A return value of <c>false</c> does not necessarily mean that the Diagnostic Id has changed, since it is possible for mis-matched <paramref name="dbDiagnostic"/> and <paramref name="diagnostic"/> to be supplied as inputs. Intended to assist in identifying <see cref="Diagnostic"/>s whose <see cref="Diagnostic.Id"/>s have been changed as a result of the assignment of a <see cref="KnownId"/>.
-        /// </summary>
-        /// <param name="dbDiagnostic">The <see cref="DbDiagnostic"/> to be evaluated.</param>
-        /// <param name="diagnostic">The <see cref="Diagnostic"/> to be evaluated.</param>
-        /// <returns></returns>
-        static bool DiagnosticIdHasChanged(DbDiagnostic2 dbDiagnostic, Diagnostic diagnostic)
+    /// <summary>
+    /// Returns <c>true</c> if the <paramref name="diagnostic"/> <see cref="Diagnostic.Id"/> is different from the <paramref name="dbDiagnostic"/> <see cref="DbDiagnostic.GeotabId"/>, but the underlying GUIDs are the same. Otherwise, returns <c>false</c>. A return value of <c>false</c> does not necessarily mean that the Diagnostic Id has changed, since it is possible for mis-matched <paramref name="dbDiagnostic"/> and <paramref name="diagnostic"/> to be supplied as inputs. Intended to assist in identifying <see cref="Diagnostic"/>s whose <see cref="Diagnostic.Id"/>s have been changed as a result of the assignment of a <see cref="KnownId"/>.
+    /// </summary>
+    /// <param name="dbDiagnostic">The <see cref="DbDiagnostic"/> to be evaluated.</param>
+    /// <param name="diagnostic">The <see cref="Diagnostic"/> to be evaluated.</param>
+    /// <returns></returns>
+    static bool DiagnosticIdHasChanged(DbDiagnostic2 dbDiagnostic, Diagnostic diagnostic)
+    {
+        if (dbDiagnostic.GeotabId != diagnostic.Id.ToString())
         {
-            if (dbDiagnostic.GeotabId != diagnostic.Id.ToString())
-            {
-                // The Id may have changed due to a new KnownId being assigned to the Diagnostic. Check whether this is the case and only throw an exception if not.
-                var dbDiagnosticGeotabId = Id.Create(dbDiagnostic.GeotabId);
-                var dbDiagnosticGeotabGUID = dbDiagnosticGeotabId.GetValue().ToString();
-                var diagnosticGeotabGUID = diagnostic.Id.GetValue().ToString();
-                if (diagnosticGeotabGUID == dbDiagnosticGeotabGUID)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /// <inheritdoc/>
-        public bool EntityRequiresUpdate(DbDiagnostic2 entityToEvaluate, Diagnostic entityToMapTo)
-        {
-            if (entityToEvaluate.GeotabId != entityToMapTo.Id.ToString())
-            {
-                // The Id may have changed due to a new KnownId being assigned to the Diagnostic. Check whether this is the case and only throw an exception if not.
-                var diagnosticIdHasChanged = DiagnosticIdHasChanged(entityToEvaluate, entityToMapTo);
-                if (diagnosticIdHasChanged == false)
-                {
-                    throw new ArgumentException($"Cannot compare {nameof(DbDiagnostic2)} '{entityToEvaluate.id}' with {nameof(Diagnostic)} '{entityToMapTo.Id}' because the IDs do not match.");
-                }
-            }
-
-            Source diagnosticSource = entityToMapTo.Source;
-            UnitOfMeasure diagnosticUnitOfMeasure = entityToMapTo.UnitOfMeasure;
-            if (entityToEvaluate.DiagnosticCode != entityToMapTo.Code || stringHelper.AreEqual(entityToEvaluate.DiagnosticName, entityToMapTo.Name) == false || entityToEvaluate.DiagnosticSourceId != diagnosticSource.Id.ToString() || stringHelper.AreEqual(entityToEvaluate.DiagnosticSourceName, diagnosticSource.Name) == false || entityToEvaluate.DiagnosticUnitOfMeasureId != diagnosticUnitOfMeasure.Id.ToString() || stringHelper.AreEqual(entityToEvaluate.DiagnosticUnitOfMeasureName, diagnosticUnitOfMeasure.Name) == false)
+            // The Id may have changed due to a new KnownId being assigned to the Diagnostic. Check whether this is the case and only throw an exception if not.
+            Id? dbDiagnosticGeotabId = Id.Create(dbDiagnostic.GeotabId);
+            string? dbDiagnosticGeotabGUID = dbDiagnosticGeotabId.GetValue().ToString();
+            string? diagnosticGeotabGUID = diagnostic.Id.GetValue().ToString();
+            if (diagnosticGeotabGUID == dbDiagnosticGeotabGUID)
             {
                 return true;
             }
-            return false;
         }
+        return false;
+    }
 
-        /// <inheritdoc/>
-        public DbDiagnostic2 UpdateEntity(DbDiagnostic2 entityToUpdate, Diagnostic entityToMapTo, Common.DatabaseRecordStatus entityStatus = Common.DatabaseRecordStatus.Active)
+    /// <inheritdoc/>
+    public bool EntityRequiresUpdate(DbDiagnostic2 entityToEvaluate, Diagnostic entityToMapTo)
+    {
+        if (entityToEvaluate.GeotabId != entityToMapTo.Id.ToString())
         {
-            if (entityToUpdate.GeotabId != entityToMapTo.Id.ToString())
+            // The Id may have changed due to a new KnownId being assigned to the Diagnostic. Check whether this is the case and only throw an exception if not.
+            bool diagnosticIdHasChanged = DiagnosticIdHasChanged(entityToEvaluate, entityToMapTo);
+            if (diagnosticIdHasChanged == false)
             {
-                throw new ArgumentException($"Cannot update {nameof(DbDiagnostic2)} '{entityToUpdate.id} (GeotabId {entityToUpdate.GeotabId})' with {nameof(Diagnostic)} '{entityToMapTo.Id}' because the GeotabIds do not match.");
+                throw new ArgumentException($"Cannot compare {nameof(DbDiagnostic2)} '{entityToEvaluate.id}' with {nameof(Diagnostic)} '{entityToMapTo.Id}' because the IDs do not match.");
             }
-
-            var updatedDbDiagnostic = CreateEntity(entityToMapTo);
-
-            // Update id since id is auto-generated by the database on insert and is therefor not set by the CreateEntity method.
-            updatedDbDiagnostic.id = entityToUpdate.id;
-            updatedDbDiagnostic.DatabaseWriteOperationType = Common.DatabaseWriteOperationType.Update;
-
-            return updatedDbDiagnostic;
         }
+
+        Source diagnosticSource = entityToMapTo.Source;
+        UnitOfMeasure diagnosticUnitOfMeasure = entityToMapTo.UnitOfMeasure;
+        if (entityToEvaluate.DiagnosticCode != entityToMapTo.Code || stringHelper.AreEqual(entityToEvaluate.DiagnosticName, entityToMapTo.Name) == false || entityToEvaluate.DiagnosticSourceId != diagnosticSource.Id.ToString() || stringHelper.AreEqual(entityToEvaluate.DiagnosticSourceName, diagnosticSource.Name) == false || entityToEvaluate.DiagnosticUnitOfMeasureId != diagnosticUnitOfMeasure.Id.ToString() || stringHelper.AreEqual(entityToEvaluate.DiagnosticUnitOfMeasureName, diagnosticUnitOfMeasure.Name) == false)
+        {
+            return true;
+        }
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public DbDiagnostic2 UpdateEntity(DbDiagnostic2 entityToUpdate, Diagnostic entityToMapTo, Common.DatabaseRecordStatus entityStatus = Common.DatabaseRecordStatus.Active)
+    {
+        if (entityToUpdate.GeotabId != entityToMapTo.Id.ToString())
+        {
+            throw new ArgumentException($"Cannot update {nameof(DbDiagnostic2)} '{entityToUpdate.id} (GeotabId {entityToUpdate.GeotabId})' with {nameof(Diagnostic)} '{entityToMapTo.Id}' because the GeotabIds do not match.");
+        }
+
+        DbDiagnostic2 updatedDbDiagnostic = CreateEntity(entityToMapTo);
+
+        // Update id since id is auto-generated by the database on insert and is therefor not set by the CreateEntity method.
+        updatedDbDiagnostic.id = entityToUpdate.id;
+        updatedDbDiagnostic.DatabaseWriteOperationType = Common.DatabaseWriteOperationType.Update;
+
+        return updatedDbDiagnostic;
     }
 }

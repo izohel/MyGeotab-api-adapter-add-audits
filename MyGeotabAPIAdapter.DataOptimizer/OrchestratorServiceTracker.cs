@@ -1,13 +1,12 @@
 ﻿using MyGeotabAPIAdapter.DataOptimizer.Services;
 
-namespace MyGeotabAPIAdapter.DataOptimizer
+namespace MyGeotabAPIAdapter.DataOptimizer;
+
+/// <summary>
+/// A class that tracks the <see cref="Orchestrator"/> service.
+/// </summary>
+internal class OrchestratorServiceTracker : IOrchestratorServiceTracker
 {
-    /// <summary>
-    /// A class that tracks the <see cref="Orchestrator"/> service.
-    /// </summary>
-    internal class OrchestratorServiceTracker : IOrchestratorServiceTracker
-    {
-        /// <inheritdoc/>
-        public bool OrchestratorServiceInitialized { get; set; }
-    }
+    /// <inheritdoc/>
+    public bool OrchestratorServiceInitialized { get; set; }
 }

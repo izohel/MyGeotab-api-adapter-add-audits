@@ -3,76 +3,75 @@ using Npgsql;
 using System.Data.Common;
 using System.Threading.Tasks;
 
-namespace MyGeotabAPIAdapter.Database.DataAccess
+namespace MyGeotabAPIAdapter.Database.DataAccess;
+
+/// <summary>
+/// A generic provider of the <see cref="IDatabaseUnitOfWorkContext"/> interface. Used to wrap the "true provider" so that multiple implementations of the same interface can be distinguised and correctly retrieved when used with dependency injection. 
+/// </summary>
+public class GenericDatabaseUnitOfWorkContext<T> : IGenericDatabaseUnitOfWorkContext<T> where T : IDatabaseUnitOfWorkContext
 {
-    /// <summary>
-    /// A generic provider of the <see cref="IDatabaseUnitOfWorkContext"/> interface. Used to wrap the "true provider" so that multiple implementations of the same interface can be distinguised and correctly retrieved when used with dependency injection. 
-    /// </summary>
-    public class GenericDatabaseUnitOfWorkContext<T> : IGenericDatabaseUnitOfWorkContext<T> where T : IDatabaseUnitOfWorkContext
+    private readonly T implementation;
+
+    public Databases Database { get => implementation.Database; }
+
+    public string Id { get => implementation.Id; }
+
+    public int TimeoutSecondsForDatabaseTasks { get => implementation.TimeoutSecondsForDatabaseTasks; }
+
+    public ConnectionInfo.DataAccessProviderType ProviderType { get => implementation.ProviderType; }
+
+    public GenericDatabaseUnitOfWorkContext(T implementation)
     {
-        private readonly T implementation;
+        this.implementation = implementation;
+    }
 
-        public Databases Database { get => implementation.Database; }
+    public UnitOfWork CreateUnitOfWork(Databases database)
+    {
+        return implementation.CreateUnitOfWork(database);
+    }
 
-        public string Id { get => implementation.Id; }
+    public DbConnection GetConnection()
+    {
+        return implementation.GetConnection();
+    }
 
-        public int TimeoutSecondsForDatabaseTasks { get => implementation.TimeoutSecondsForDatabaseTasks; }
+    public SqlConnection GetSqlConnection()
+    {
+        return implementation.GetSqlConnection();
+    }
 
-        public ConnectionInfo.DataAccessProviderType ProviderType { get => implementation.ProviderType; }
+    public NpgsqlConnection GetNpgsqlConnection()
+    {
+        return implementation.GetNpgsqlConnection();
+    }
 
-        public GenericDatabaseUnitOfWorkContext(T implementation)
-        {
-            this.implementation = implementation;
-        }
+    public Task<NpgsqlConnection> GetStandaloneNpgsqlConnectionAsync()
+    {
+        return implementation.GetStandaloneNpgsqlConnectionAsync();
+    }
 
-        public UnitOfWork CreateUnitOfWork(Databases database)
-        {
-            return implementation.CreateUnitOfWork(database);
-        }
+    public Task<SqlConnection> GetStandaloneSqlConnectionAsync()
+    {
+        return implementation.GetStandaloneSqlConnectionAsync();
+    }
 
-        public DbConnection GetConnection()
-        {
-            return implementation.GetConnection();
-        }
+    public NpgsqlTransaction GetNpgsqlTransaction()
+    {
+        return implementation.GetNpgsqlTransaction();
+    }
 
-        public SqlConnection GetSqlConnection()
-        {
-            return implementation.GetSqlConnection();
-        }
+    public SqlTransaction GetSqlTransaction()
+    {
+        return implementation.GetSqlTransaction();
+    }
 
-        public NpgsqlConnection GetNpgsqlConnection()
-        {
-            return implementation.GetNpgsqlConnection();
-        }
+    public DbTransaction GetTransaction()
+    {
+        return implementation.GetTransaction();
+    }
 
-        public Task<NpgsqlConnection> GetStandaloneNpgsqlConnectionAsync()
-        {
-            return implementation.GetStandaloneNpgsqlConnectionAsync();
-        }
-
-        public Task<SqlConnection> GetStandaloneSqlConnectionAsync()
-        {
-            return implementation.GetStandaloneSqlConnectionAsync();
-        }
-
-        public NpgsqlTransaction GetNpgsqlTransaction()
-        {
-            return implementation.GetNpgsqlTransaction();
-        }
-
-        public SqlTransaction GetSqlTransaction()
-        {
-            return implementation.GetSqlTransaction();
-        }
-
-        public DbTransaction GetTransaction()
-        {
-            return implementation.GetTransaction();
-        }
-
-        public string GetUnitOfWorkId()
-        {
-            return implementation.GetUnitOfWorkId();
-        }
+    public string GetUnitOfWorkId()
+    {
+        return implementation.GetUnitOfWorkId();
     }
 }

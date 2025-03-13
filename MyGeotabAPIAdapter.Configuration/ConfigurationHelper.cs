@@ -3,170 +3,169 @@ using NLog;
 using System;
 using System.Reflection;
 
-namespace MyGeotabAPIAdapter.Configuration
+namespace MyGeotabAPIAdapter.Configuration;
+
+/// <summary>
+/// A helper class that assists in reading/processing application configuration settings (from appsettings.json).
+/// </summary>
+public class ConfigurationHelper : IConfigurationHelper
 {
+    const string MaskString = "************";
+
+    IConfiguration configuration;
+    readonly Logger logger = LogManager.GetCurrentClassLogger();
+
     /// <summary>
-    /// A helper class that assists in reading/processing application configuration settings (from appsettings.json).
+    /// Initializes a new instance of the <see cref="ConfigurationHelper"/> class.
     /// </summary>
-    public class ConfigurationHelper : IConfigurationHelper
+    public ConfigurationHelper(IConfiguration configuration)
     {
-        const string MaskString = "************";
+        this.configuration = configuration;
+    }
 
-        IConfiguration configuration;
-        readonly Logger logger = LogManager.GetCurrentClassLogger();
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="ConfigurationHelper"/> class.
-        /// </summary>
-        public ConfigurationHelper(IConfiguration configuration)
+    /// <inheritdoc/>
+    public bool GetConfigKeyValueBoolean(string keyString, string sectionString = "", bool isMasked = false)
+    {
+        string valueString = GetConfigKeyValueString(keyString, sectionString, false);
+        if (bool.TryParse(valueString, out bool configItemValueBool))
         {
-            this.configuration = configuration;
-        }
-
-        /// <inheritdoc/>
-        public bool GetConfigKeyValueBoolean(string keyString, string sectionString = "", bool isMasked = false)
-        {
-            string valueString = GetConfigKeyValueString(keyString, sectionString, false);
-            if (bool.TryParse(valueString, out bool configItemValueBool))
+            if (isMasked == true)
             {
-                if (isMasked == true)
-                {
-                    logger.Info($">{keyString}: {MaskString}");
-                }
-                else
-                {
-                    logger.Info($">{keyString}: {configItemValueBool}");
-                }
+                logger.Info($">{keyString}: {MaskString}");
             }
             else
             {
-                string errorMessage = $"The value of '{valueString}' provided for the '{keyString}' configuration item is not valid.";
-                logger.Error(errorMessage);
-                throw new Exception(errorMessage);
+                logger.Info($">{keyString}: {configItemValueBool}");
             }
-            return configItemValueBool;
         }
-
-        /// <inheritdoc/>
-        public DateTime GetConfigKeyValueDateTime(string keyString, string sectionString = "", bool isMasked = false)
+        else
         {
-            string configItemValueString = GetConfigKeyValueString(keyString, sectionString, false);
-            if (DateTime.TryParse(configItemValueString, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime configItemValueDateTime))
+            string errorMessage = $"The value of '{valueString}' provided for the '{keyString}' configuration item is not valid.";
+            logger.Error(errorMessage);
+            throw new Exception(errorMessage);
+        }
+        return configItemValueBool;
+    }
+
+    /// <inheritdoc/>
+    public DateTime GetConfigKeyValueDateTime(string keyString, string sectionString = "", bool isMasked = false)
+    {
+        string configItemValueString = GetConfigKeyValueString(keyString, sectionString, false);
+        if (DateTime.TryParse(configItemValueString, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime configItemValueDateTime))
+        {
+            if (isMasked == true)
             {
-                if (isMasked == true)
-                {
-                    logger.Info($">{keyString}: {MaskString}");
-                }
-                else
-                {
-                    logger.Info($">{keyString}: {configItemValueString}");
-                }
+                logger.Info($">{keyString}: {MaskString}");
             }
             else
             {
-                string errorMessage = $"The value of '{configItemValueString}' provided for the '{keyString}' configuration item is not valid.";
-                logger.Error(errorMessage);
-                throw new Exception(errorMessage);
+                logger.Info($">{keyString}: {configItemValueString}");
             }
-            return configItemValueDateTime;
         }
-
-        /// <inheritdoc/>
-        public int GetConfigKeyValueInt(string keyString, string sectionString = "", bool isMasked = false, int minimumAllowedValue = int.MinValue, int maximumAllowedValue = int.MaxValue, int defaultValueIfOutsideRange = int.MinValue)
+        else
         {
-            string valueString = GetConfigKeyValueString(keyString, sectionString, false);
+            string errorMessage = $"The value of '{configItemValueString}' provided for the '{keyString}' configuration item is not valid.";
+            logger.Error(errorMessage);
+            throw new Exception(errorMessage);
+        }
+        return configItemValueDateTime;
+    }
 
-            if (int.TryParse(valueString, out int output))
+    /// <inheritdoc/>
+    public int GetConfigKeyValueInt(string keyString, string sectionString = "", bool isMasked = false, int minimumAllowedValue = int.MinValue, int maximumAllowedValue = int.MaxValue, int defaultValueIfOutsideRange = int.MinValue)
+    {
+        string valueString = GetConfigKeyValueString(keyString, sectionString, false);
+
+        if (int.TryParse(valueString, out int output))
+        {
+            // Perform validation.
+            if (output < minimumAllowedValue || output > maximumAllowedValue)
             {
-                // Perform validation.
+                // Throw an ArgumentException if the supplied minimumAllowedValue is greater than the supplied maximumAllowedValue.
+                if (minimumAllowedValue > maximumAllowedValue)
+                {
+                    string errorMessage = $"The value of '{minimumAllowedValue}' provided for the 'minimumAllowedValue' parameter is greater than the value of '{maximumAllowedValue}' provided for the 'maximumAllowedValue' parameter.";
+                    logger.Error(errorMessage);
+                    throw new ArgumentException(errorMessage);
+                }
+                // Throw an ArgumentException if the supplied defaultValueIfOutsideRange is less than the supplied minimumAllowedValue or greater than the supplied maximumAllowedValue.
+                if (defaultValueIfOutsideRange < minimumAllowedValue || defaultValueIfOutsideRange > maximumAllowedValue)
+                {
+                    string errorMessage = $"The value of '{defaultValueIfOutsideRange}' provided for the 'defaultValueIfOutsideRange' is not between the value of '{minimumAllowedValue}' provided for the 'minimumAllowedValue' parameter and the value of '{maximumAllowedValue}' provided for the 'maximumAllowedValue' parameter.";
+                    logger.Error(errorMessage);
+                    throw new ArgumentException(errorMessage);
+                }
+                // If the value of the subject ConfigItem falls outside the allowed range, use the default value for the ConfigItem instead and log a warning message.
                 if (output < minimumAllowedValue || output > maximumAllowedValue)
                 {
-                    // Throw an ArgumentException if the supplied minimumAllowedValue is greater than the supplied maximumAllowedValue.
-                    if (minimumAllowedValue > maximumAllowedValue)
-                    {
-                        string errorMessage = $"The value of '{minimumAllowedValue}' provided for the 'minimumAllowedValue' parameter is greater than the value of '{maximumAllowedValue}' provided for the 'maximumAllowedValue' parameter.";
-                        logger.Error(errorMessage);
-                        throw new ArgumentException(errorMessage);
-                    }
-                    // Throw an ArgumentException if the supplied defaultValueIfOutsideRange is less than the supplied minimumAllowedValue or greater than the supplied maximumAllowedValue.
-                    if (defaultValueIfOutsideRange < minimumAllowedValue || defaultValueIfOutsideRange > maximumAllowedValue)
-                    {
-                        string errorMessage = $"The value of '{defaultValueIfOutsideRange}' provided for the 'defaultValueIfOutsideRange' is not between the value of '{minimumAllowedValue}' provided for the 'minimumAllowedValue' parameter and the value of '{maximumAllowedValue}' provided for the 'maximumAllowedValue' parameter.";
-                        logger.Error(errorMessage);
-                        throw new ArgumentException(errorMessage);
-                    }
-                    // If the value of the subject ConfigItem falls outside the allowed range, use the default value for the ConfigItem instead and log a warning message.
-                    if (output < minimumAllowedValue || output > maximumAllowedValue)
-                    {
-                        string errorMessage = $"The value of '{output}' provided for the '{keyString}' configuration item is is not between the minimum allowed value of '{minimumAllowedValue}' and the maximum allowed value of '{maximumAllowedValue}'. {keyString} will be set to '{defaultValueIfOutsideRange}'.";
-                        output = defaultValueIfOutsideRange;
-                        logger.Warn(errorMessage);
-                    }
+                    string errorMessage = $"The value of '{output}' provided for the '{keyString}' configuration item is is not between the minimum allowed value of '{minimumAllowedValue}' and the maximum allowed value of '{maximumAllowedValue}'. {keyString} will be set to '{defaultValueIfOutsideRange}'.";
+                    output = defaultValueIfOutsideRange;
+                    logger.Warn(errorMessage);
                 }
-                // Log the ConfigItem value.
-                if (isMasked == true)
-                {
-                    logger.Info($">{keyString}: {MaskString}");
-                }
-                else
-                {
-                    logger.Info($">{keyString}: {output}");
-                }
+            }
+            // Log the ConfigItem value.
+            if (isMasked == true)
+            {
+                logger.Info($">{keyString}: {MaskString}");
             }
             else
             {
-                string errorMessage = $"The value of '{valueString}' provided for the '{keyString}' configuration item is not valid.";
-                logger.Error(errorMessage);
-                throw new Exception(errorMessage);
+                logger.Info($">{keyString}: {output}");
             }
-            return output;
         }
-
-        /// <inheritdoc/>
-        public string GetConfigKeyValueString(string keyString, string sectionString = "", bool isLogged = true, bool isMasked = false)
+        else
         {
-            string output;
-            if (string.IsNullOrEmpty(sectionString))
+            string errorMessage = $"The value of '{valueString}' provided for the '{keyString}' configuration item is not valid.";
+            logger.Error(errorMessage);
+            throw new Exception(errorMessage);
+        }
+        return output;
+    }
+
+    /// <inheritdoc/>
+    public string GetConfigKeyValueString(string keyString, string sectionString = "", bool isLogged = true, bool isMasked = false)
+    {
+        string output;
+        if (string.IsNullOrEmpty(sectionString))
+        {
+            // No section defined.
+            output = configuration[keyString];
+        }
+        else
+        {
+            // Key defined in a section.
+            output = configuration.GetSection(sectionString)[keyString];
+        }
+        if (string.IsNullOrEmpty(output))
+        {
+            string errorMessage = $"A required configuration item named '{keyString}' was not found in the configuration file.";
+            logger.Error(errorMessage);
+            throw new Exception(errorMessage);
+        }
+        if (isLogged == true)
+        {
+            if (isMasked == true)
             {
-                // No section defined.
-                output = configuration[keyString];
+                logger.Info($">{keyString}: {MaskString}");
             }
             else
             {
-                // Key defined in a section.
-                output = configuration.GetSection(sectionString)[keyString];
+                logger.Info($">{keyString}: {output}");
             }
-            if (string.IsNullOrEmpty(output))
-            {
-                string errorMessage = $"A required configuration item named '{keyString}' was not found in the configuration file.";
-                logger.Error(errorMessage);
-                throw new Exception(errorMessage);
-            }
-            if (isLogged == true)
-            {
-                if (isMasked == true)
-                {
-                    logger.Info($">{keyString}: {MaskString}");
-                }
-                else
-                {
-                    logger.Info($">{keyString}: {output}");
-                }
-            }
-            return output;
         }
+        return output;
+    }
 
-        /// <inheritdoc/>
-        public IConfigurationSection GetConfigSection(string sectionString)
-        {
-            var output = configuration.GetSection(sectionString);
-            return output;
-        }
+    /// <inheritdoc/>
+    public IConfigurationSection GetConfigSection(string sectionString)
+    {
+        IConfigurationSection output = configuration.GetSection(sectionString);
+        return output;
+    }
 
-        /// <inheritdoc/>
-        public void SetConfiguration(IConfiguration configuration)
-        {
-            this.configuration = configuration;
-        }
+    /// <inheritdoc/>
+    public void SetConfiguration(IConfiguration configuration)
+    {
+        this.configuration = configuration;
     }
 }
