@@ -11,7 +11,10 @@ public interface IAdapterDatabaseObjectNames
     /// The nickname of the Adapter database. For use in logging.
     /// </summary>
     string AdapterDatabaseNickname { get; }
-
+    /// <summary>
+    /// The name of the database table associated with <see cref="DbAudit"/> entities.
+    /// </summary>
+    string DbAuditTableName { get; }
     /// <summary>
     /// The name of the database table associated with <see cref="DbBinaryData"/> entities.
     /// </summary>

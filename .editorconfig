@@ -16,6 +16,7 @@ dotnet_diagnostic.CS8601.severity = silent
 dotnet_diagnostic.CS8604.severity = silent
 
 # CS8629: Nullable value type may be null.
+dotnet_style_coalesce_expression = true:none
 dotnet_diagnostic.CS8629.severity = silent
 csharp_indent_labels = one_less_than_current
 csharp_using_directive_placement = outside_namespace:silent
@@ -55,6 +56,9 @@ csharp_style_pattern_matching_over_as_with_null_check = true:suggestion
 csharp_space_around_binary_operators = before_and_after
 csharp_style_pattern_matching_over_is_with_cast_check = true:suggestion
 csharp_style_prefer_not_pattern = true:suggestion
+
+# CA1860: Avoid using 'Enumerable.Any()' extension method
+dotnet_diagnostic.CA1860.severity = none
 
 [*.{cs,vb}]
 #### Naming styles ####
@@ -112,7 +116,7 @@ dotnet_style_null_propagation = true:suggestion
 dotnet_style_prefer_is_null_check_over_reference_equality_method = false:suggestion
 dotnet_style_prefer_auto_properties = false:silent
 dotnet_style_object_initializer = true:suggestion
-dotnet_style_collection_initializer = true:suggestion
+dotnet_style_collection_initializer = false:none
 dotnet_style_prefer_simplified_boolean_expressions = true:suggestion
 dotnet_style_prefer_conditional_expression_over_assignment = true:silent
 dotnet_style_prefer_conditional_expression_over_return = true:silent
@@ -131,3 +135,6 @@ dotnet_style_qualification_for_field = false:suggestion
 dotnet_style_qualification_for_property = false:suggestion
 dotnet_style_qualification_for_method = false:suggestion
 dotnet_style_qualification_for_event = false:suggestion
+
+# IDE0028: Simplify collection initialization
+dotnet_diagnostic.IDE0028.severity = none

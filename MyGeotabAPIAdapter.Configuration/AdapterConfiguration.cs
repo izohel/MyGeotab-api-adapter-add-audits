@@ -96,6 +96,9 @@ public class AdapterConfiguration : IAdapterConfiguration
     const string ArgNameEnableMinimunIntervalSamplingForStatusData = "AppSettings:GeneralFeedSettings:EnableMinimunIntervalSamplingForStatusData";
     const string ArgNameMinimumIntervalSamplingDiagnostics = "AppSettings:GeneralFeedSettings:MinimumIntervalSamplingDiagnostics";
     const string ArgNameMinimumIntervalSamplingIntervalSeconds = "AppSettings:GeneralFeedSettings:MinimumIntervalSamplingIntervalSeconds";
+    // > AppSettings:Feeds:Audit
+    const string ArgNameEnabledAuditFeed = "AppSettings:Feeds:Audit:EnableAuditFeed";
+    const string ArgNameAuditFeedIntervalSeconds = "AppSettings:Feeds:Audit:AuditFeedIntervalSeconds";
     // > AppSettings:Feeds:BinaryData
     const string ArgNameEnableBinaryDataFeed = "AppSettings:Feeds:BinaryData:EnableBinaryDataFeed";
     const string ArgNameBinaryDataFeedIntervalSeconds = "AppSettings:Feeds:BinaryData:BinaryDataFeedIntervalSeconds";
@@ -228,6 +231,8 @@ public class AdapterConfiguration : IAdapterConfiguration
     const int DefaultStatusDataLocationServiceBufferMinutes = 1440;
 
     /// <inheritdoc/>
+    public int AuditFeedIntervalSeconds { get; private set; }
+    /// <inheritdoc/>
     public int BinaryDataFeedIntervalSeconds { get; private set; }
 
     /// <inheritdoc/>
@@ -304,6 +309,8 @@ public class AdapterConfiguration : IAdapterConfiguration
 
     /// <inheritdoc/>
     public int DVIRLogManipulatorIntervalSeconds { get; private set; }
+    /// <inheritdoc/>
+    public bool EnableAuditFeed { get; private set; }
 
     /// <inheritdoc/>
     public bool EnableBinaryDataFeed { get; private set; }
@@ -750,7 +757,9 @@ public class AdapterConfiguration : IAdapterConfiguration
         MinimumIntervalSamplingDiagnosticsList = configurationHelper.GetConfigKeyValueString(ArgNameMinimumIntervalSamplingDiagnostics);
         MinimumIntervalSamplingIntervalSeconds = configurationHelper.GetConfigKeyValueInt(ArgNameMinimumIntervalSamplingIntervalSeconds, null, false, MinSamplingIntervalSeconds, MaxSamplingIntervalSeconds, DefaultSamplingIntervalSeconds);
         ValidateMinimumIntervalSamplingDiagnosticsList();
-
+        // AppSettings:Feeds:Audit
+        EnableAuditFeed = configurationHelper.GetConfigKeyValueBoolean(ArgNameEnabledAuditFeed);
+        AuditFeedIntervalSeconds = configurationHelper.GetConfigKeyValueInt(ArgNameAuditFeedIntervalSeconds);
         // AppSettings:Feeds:BinaryData:
         EnableBinaryDataFeed = configurationHelper.GetConfigKeyValueBoolean(ArgNameEnableBinaryDataFeed);
         BinaryDataFeedIntervalSeconds = configurationHelper.GetConfigKeyValueInt(ArgNameBinaryDataFeedIntervalSeconds, null, false, MinFeedIntervalSeconds, MaxFeedIntervalSeconds, DefaultFeedIntervalSeconds);

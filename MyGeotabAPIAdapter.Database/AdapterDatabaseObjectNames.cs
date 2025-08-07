@@ -7,7 +7,8 @@ public class AdapterDatabaseObjectNames : IAdapterDatabaseObjectNames
 {
     /// <inheritdoc/>
     public string AdapterDatabaseNickname => "Adapter";
-
+    /// <inheritdoc/>
+    public string DbAuditTableName => "Audit";
     /// <inheritdoc/>
     public string DbBinaryDataTableName => "BinaryData";
 

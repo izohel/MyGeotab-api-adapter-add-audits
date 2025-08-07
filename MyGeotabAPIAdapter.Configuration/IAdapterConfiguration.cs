@@ -8,6 +8,10 @@ namespace MyGeotabAPIAdapter.Configuration;
 public interface IAdapterConfiguration
 {
     /// <summary>
+    /// The minimum number of seconds to wait between GetFeed() calls for <see cref="Audit"/> objects.
+    /// </summary>
+    int AuditFeedIntervalSeconds { get; }
+    /// <summary>
     /// The minimum number of seconds to wait between GetFeed() calls for <see cref="BinaryData"/> objects.
     /// </summary>
     int BinaryDataFeedIntervalSeconds { get; }
@@ -137,6 +141,10 @@ public interface IAdapterConfiguration
     /// </summary>
     int DVIRLogManipulatorIntervalSeconds { get; }
 
+    /// <summary>
+    /// Indicates whether a <see cref="Audit"/> data feed should be enabled. 
+    /// </summary>
+    bool EnableAuditFeed { get; }
     /// <summary>
     /// Indicates whether a <see cref="BinaryData"/> data feed should be enabled. 
     /// </summary>
